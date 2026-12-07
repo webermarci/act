@@ -36,6 +36,7 @@ func NewHTTPHandlerWithInputLimit(root string, maxInputBytes int64) *HTTPHandler
 	}
 
 	mux := http.NewServeMux()
+
 	h := &HTTPHandler{
 		root:          root,
 		maxInputBytes: maxInputBytes,
@@ -54,6 +55,7 @@ func NewHTTPHandlerWithInputLimit(root string, maxInputBytes int64) *HTTPHandler
 	mux.HandleFunc("GET /tasks/{task}/runs/{run}/events", h.watchRun)
 	mux.HandleFunc("POST /tasks/{task}/runs/{run}/execute", h.executeRun)
 	mux.HandleFunc("POST /tasks/{task}/runs/{run}/cancel", h.cancelRun)
+	mux.HandleFunc("POST /tasks/{task}/runs/{run}/fail", h.failRun)
 	mux.HandleFunc("POST /tasks/{task}/runs/{run}/cleanup", h.cleanupRun)
 	mux.HandleFunc("DELETE /tasks/{task}/runs/{run}", h.deleteRun)
 
@@ -82,17 +84,22 @@ func (h *HTTPHandler) loadTask(r *http.Request) (*Task, error) {
 
 func (h *HTTPHandler) runTask(r *http.Request) (*Task, error) {
 	taskID := r.PathValue("task")
+
 	if !filepath.IsLocal(taskID) || filepath.Base(taskID) != taskID || taskID == "." {
 		return nil, os.ErrNotExist
 	}
+
 	dir := filepath.Join(h.root, taskID)
+
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return nil, err
 	}
+
 	if !info.IsDir() {
 		return nil, os.ErrNotExist
 	}
+
 	return &Task{Dir: dir}, nil
 }
 
@@ -101,6 +108,7 @@ func (h *HTTPHandler) loadRun(r *http.Request) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return task.LoadRun(r.PathValue("run"))
 }
 
@@ -146,6 +154,9 @@ func httpError(w http.ResponseWriter, err error) {
 
 	case errors.Is(err, ErrInvalidState):
 		httpMessage(w, http.StatusConflict, err.Error())
+
+	case errors.Is(err, ErrNilCause):
+		httpMessage(w, http.StatusBadRequest, err.Error())
 
 	case errors.Is(err, ErrOutputUnavailable):
 		httpMessage(w, http.StatusConflict, ErrOutputUnavailable.Error())

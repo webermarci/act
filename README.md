@@ -16,10 +16,11 @@ and published files.
 
 - **Shell workflows** — Run independent steps in parallel and pass files between dependent steps.
 - **Run snapshots** — Prepare a run now and execute it later with the same definition and inputs.
+- **Run lifecycle** — Execute, cancel, fail, clean up, and delete runs through the Go or HTTP API.
 - **JSON Schema validation** — Validate run inputs and answers to requests made by running steps.
 - **Published outputs** — Choose which steps publish files and keep those files when you clean up intermediates.
 - **Live updates** — Watch state changes, logs, and interactions from Go or over Server-Sent Events.
-- **Embeddable HTTP handler** — Prepare, start, cancel, and inspect runs through a standard `http.Handler`.
+- **Embeddable HTTP handler** — Manage and inspect runs through a standard `http.Handler`.
 
 ## Quick start
 
@@ -125,6 +126,76 @@ a log. The caller closes the log file. `Run.StepMetadata(step)` reads the
 optional `steps/<step>/metadata.json`, and `Run.ReadResponse(step, id)` reads
 a saved answer. Both return raw JSON and report missing files as not found.
 
+### Run lifecycle
+
+A newly prepared run has the `queued` status. Execution changes it to
+`running` and eventually to a terminal status.
+
+| Status      | Meaning                                   |
+| ----------- | ----------------------------------------- |
+| `queued`    | Prepared but not yet executing            |
+| `running`   | Execution has started                     |
+| `succeeded` | Execution completed successfully          |
+| `failed`    | Execution failed or was externally failed |
+| `cancelled` | Execution was cancelled or prevented      |
+| `skipped`   | A step was not executed                   |
+
+Use `Status.IsTerminal()` to check whether a status is terminal.
+The terminal statuses are `succeeded`, `failed`, `cancelled`, and `skipped`.
+
+| Method         | Purpose                                       |
+| -------------- | --------------------------------------------- |
+| `Execute(ctx)` | Execute a queued run                          |
+| `Cancel()`     | Cancel a queued run without executing it      |
+| `Fail(cause)`  | Mark a queued or interrupted run as failed    |
+| `Cleanup()`    | Remove intermediate files from a terminal run |
+| `Delete()`     | Remove a terminal run                         |
+
+#### Cancellation
+
+Use `Run.Cancel()` to cancel a prepared run before execution starts.
+The run and its queued steps become `cancelled`, their finish times are
+recorded, and their start times remain unset. No commands are executed.
+
+To cancel an active execution, cancel the context passed to `Execute`
+instead.
+
+`Cancel()` returns `ErrInvalidState` if the run is not queued, or
+`ErrRunLocked` if another operation holds the run lock.
+
+#### External failures
+
+Use `Run.Fail(cause error)` to mark a queued or interrupted run as failed
+without executing it.
+
+This is useful when an external execution environment cannot be initialized
+or when an application needs to finalize a run after an interrupted execution.
+
+The run becomes `failed`, and the supplied error message is saved in its
+state. Running steps become `failed`, queued steps become `skipped`, and
+terminal steps remain unchanged. Existing start times are preserved.
+
+The cause must not be nil. A nil cause returns `ErrNilCause`.
+The returned error describes whether the state transition succeeded, not
+the original cause of the run failure.
+
+`Fail()` returns `ErrInvalidState` for terminal runs and `ErrRunLocked`
+when another operation holds the run lock.
+
+Act does not automatically recover, retry, or reschedule interrupted runs.
+These policies belong to the application managing the executions.
+`Fail()` updates saved state; it does not terminate external processes.
+
+#### State consistency
+
+Execution and lifecycle mutations use a per-run filesystem lock to prevent
+concurrent modifications.
+
+Individual state files are persisted separately. Lifecycle transitions
+involving multiple files are not transactional. If cancellation or failure
+is only partially persisted, the operation can be retried while the run
+remains in an eligible state.
+
 ## Dynamic interactions
 
 A running step can write `interactions/<id>/request.json` to ask for a JSON
@@ -187,7 +258,8 @@ Append these paths to `/tasks/{task}/runs/{run}` to work with a specific run.
 | Method and path                                 | Purpose                                                       |
 | ----------------------------------------------- | ------------------------------------------------------------- |
 | `POST /execute`                                 | Start a queued run asynchronously                             |
-| `POST /cancel`                                  | Cancel a run started by this handler                          |
+| `POST /cancel`                                  | Cancel a queued run or a run started by this handler          |
+| `POST /fail`                                    | Mark a queued or interrupted run as failed                    |
 | `GET /events`                                   | Stream run events over SSE                                    |
 | `GET /steps`                                    | List step states                                              |
 | `GET /steps/{step}`                             | Read step state                                               |
@@ -208,9 +280,45 @@ parts keep their uploaded filenames.
 
 `execute` and `cancel` return `202 Accepted` when accepted and
 `409 Conflict` when the action is unavailable. A run started through the API
-continues after the HTTP request ends. Cancellation applies to runs started by
-the same handler. When shutdown begins, new execution requests return
+continues after the HTTP request ends.
+
+Cancellation of a queued run is synchronous and persists the cancelled state
+before returning. Cancellation of an active run is asynchronous and applies
+only to executions started by the same handler.
+
+When shutdown begins, new execution requests return
 `503 Service Unavailable`.
+
+#### External failures
+
+Send a JSON object containing an error message to `POST /fail`.
+
+```json
+{
+  "error": "execution environment unavailable"
+}
+```
+
+The endpoint calls `Run.Fail()` and returns `200 OK` with the updated
+run state.
+
+| Status code                 | Meaning                                       |
+| --------------------------- | --------------------------------------------- |
+| `200 OK`                    | The run was marked as failed                  |
+| `400 Bad Request`           | Invalid body or missing error message         |
+| `404 Not Found`             | The run was not found                         |
+| `409 Conflict`              | The run is locked or in an invalid state      |
+| `413 Content Too Large`     | The request exceeds the configured body limit |
+| `500 Internal Server Error` | An unexpected internal error occurred         |
+
+The error message must be a non-empty JSON string containing at least one
+non-whitespace character. Unknown fields and trailing JSON values are
+rejected.
+
+An actively executing run cannot be failed through this endpoint.
+Cancel the execution through its owner instead.
+
+#### Configuration and validation
 
 Task configurations use snake_case JSON keys. `config.output` and
 `config.steps.<id>.depends_on` are always arrays, including `[]` when omitted

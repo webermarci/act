@@ -12,4 +12,5 @@ var (
 	ErrInvalidInput        = errors.New("invalid input")
 	ErrSchemaValidation    = errors.New("schema validation failed")
 	ErrOutputUnavailable   = errors.New("run output is not available")
+	ErrNilCause            = errors.New("failure cause is nil")
 )

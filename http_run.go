@@ -1,9 +1,12 @@
 package act
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
+	"strings"
 )
 
 func (h *HTTPHandler) listRuns(w http.ResponseWriter, r *http.Request) {
@@ -56,11 +59,14 @@ func (h *HTTPHandler) createRun(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, ErrInvalidInput):
 			httpMessage(w, http.StatusBadRequest, ErrInvalidInput.Error())
+
 		case errors.Is(err, ErrSchemaValidation):
 			httpError(w, err)
+
 		default:
 			httpInternalError(w)
 		}
+
 		return
 	}
 
@@ -89,11 +95,70 @@ func (h *HTTPHandler) getRun(w http.ResponseWriter, r *http.Request) {
 	httpJSON(w, http.StatusOK, state)
 }
 
+func (h *HTTPHandler) failRun(w http.ResponseWriter, r *http.Request) {
+	run, err := h.loadRun(r)
+	if err != nil {
+		httpError(w, err)
+		return
+	}
+
+	var input struct {
+		Error string `json:"error"`
+	}
+
+	body := http.MaxBytesReader(w, r.Body, h.maxInputBytes)
+	defer body.Close()
+
+	decoder := json.NewDecoder(body)
+	decoder.DisallowUnknownFields()
+
+	err = decoder.Decode(&input)
+
+	if err == nil {
+		err = decoder.Decode(new(any))
+
+		if errors.Is(err, io.EOF) {
+			err = nil
+		} else if err == nil {
+			err = errors.New("unexpected trailing JSON value")
+		}
+	}
+
+	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			httpMessage(w, http.StatusRequestEntityTooLarge, "request body too large")
+		} else {
+			httpMessage(w, http.StatusBadRequest, "invalid request body")
+		}
+
+		return
+	}
+
+	if strings.TrimSpace(input.Error) == "" {
+		httpMessage(w, http.StatusBadRequest, "error is required")
+		return
+	}
+
+	if err := run.Fail(errors.New(input.Error)); err != nil {
+		httpError(w, err)
+		return
+	}
+
+	state, err := run.State()
+	if err != nil {
+		httpError(w, err)
+		return
+	}
+
+	httpJSON(w, http.StatusOK, state)
+}
+
 func (h *HTTPHandler) cleanupRun(w http.ResponseWriter, r *http.Request) {
 	run, err := h.loadRun(r)
 	if err == nil {
 		err = run.Cleanup()
 	}
+
 	if err != nil {
 		httpError(w, err)
 		return
@@ -107,6 +172,7 @@ func (h *HTTPHandler) deleteRun(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = run.Delete()
 	}
+
 	if err != nil {
 		httpError(w, err)
 		return
