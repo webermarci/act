@@ -1,0 +1,8 @@
+steps:
+  fail:
+    exec: exit 7
+  blocked:
+    depends_on: [fail]
+    exec: exit 0
+  independent:
+    exec: echo independent > output/result.txt

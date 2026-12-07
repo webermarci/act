@@ -1,0 +1,6 @@
+steps:
+  slow:
+    exec: touch output/started; exec sleep 60
+  blocked:
+    depends_on: [slow]
+    exec: exit 0

@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "properties": {
+    "title": { "type": "string", "title": "Report title", "minLength": 1 },
+    "low_stock_threshold": {
+      "type": "integer",
+      "title": "Low stock threshold",
+      "minimum": 0,
+      "default": 10
+    },
+    "sort_by": {
+      "type": "string",
+      "title": "Sort categories by",
+      "enum": ["name", "quantity"]
+    },
+    "include_empty": {
+      "type": "boolean",
+      "title": "Include zero-quantity categories",
+      "default": false
+    }
+  },
+  "required": ["title", "low_stock_threshold", "sort_by", "include_empty"],
+  "additionalProperties": false
+}

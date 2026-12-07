@@ -1,0 +1,3 @@
+steps:
+  final:
+    exec: echo hello > output/result.txt

@@ -1,0 +1,6 @@
+{
+  "title": "Inventory report",
+  "low_stock_threshold": 10,
+  "sort_by": "quantity",
+  "include_empty": false
+}

@@ -1,0 +1,25 @@
+name: Inventory report
+description: Analyze inventory quantities and generate a configurable report.
+input: schema.json
+
+steps:
+  check-input:
+    exec: python3 -B task/check.py
+
+  configure-report:
+    exec: python3 -B task/configure.py
+    depends_on: [check-input]
+
+  summarize:
+    exec: python3 -B task/report.py
+    depends_on: [check-input, configure-report]
+
+  validate-inventory:
+    exec: python3 -B task/validate.py
+    depends_on: [check-input, configure-report]
+
+  generate-report:
+    exec: python3 -B task/generate.py
+    depends_on: [summarize, validate-inventory]
+
+output: [generate-report]

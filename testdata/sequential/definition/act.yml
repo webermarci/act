@@ -1,0 +1,7 @@
+steps:
+  first:
+    exec: echo hello > output/value.txt
+  final:
+    depends_on: [first]
+    exec: cat input/first/value.txt > output/result.txt
+output: [final]

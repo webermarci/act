@@ -1,0 +1,8 @@
+steps:
+  final:
+    exec: |
+      mkdir -p interactions/question
+      printf '%s\n' '{"title":"Enter a string","schema":{"type":"string"}}' > interactions/question/request.tmp
+      mv interactions/question/request.tmp interactions/question/request.json
+      while [ ! -f interactions/question/response.json ]; do sleep 0.1; done
+      cat interactions/question/response.json > output/result.txt

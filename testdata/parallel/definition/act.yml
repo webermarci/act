@@ -1,0 +1,8 @@
+steps:
+  left:
+    exec: touch ../../left-ready; while [ ! -f ../../right-ready ]; do sleep 0.05; done; echo hello > output/value.txt
+  right:
+    exec: touch ../../right-ready; while [ ! -f ../../left-ready ]; do sleep 0.05; done
+  final:
+    depends_on: [left, right]
+    exec: cat input/left/value.txt > output/result.txt
