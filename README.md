@@ -1,6 +1,8 @@
 # act
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Go Reference](https://pkg.go.dev/badge/github.com/webermarci/act.svg)](https://pkg.go.dev/github.com/webermarci/act)
+[![Test](https://github.com/webermarci/act/actions/workflows/test.yml/badge.svg)](https://github.com/webermarci/act/actions/workflows/test.yml)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 **act** is a small workflow library and CLI for Go. Define shell steps and
 their dependencies in YAML, then run them from your terminal, a Go application,
